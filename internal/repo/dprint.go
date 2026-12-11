@@ -3,12 +3,20 @@ package repo
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
 
 const host = "https://plugins.dprint.dev/"
+
+var (
+	errLatestStatus = errors.New("dprint latest: unexpected status")
+	errLatestURL    = errors.New("dprint latest: url outside the plugin host")
+)
 
 const (
 	fetchTimeout = 15 * time.Second
@@ -71,34 +79,40 @@ func Latest(ctx context.Context, seed []string) []string {
 		if path == "" {
 			continue
 		}
-		if url := latestURL(ctx, path); url != "" {
-			out[index] = url
+		url, err := latestURL(ctx, path)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "lintmax-go: %v; keeping the pinned plugin\n", err)
+			continue
 		}
+		out[index] = url
 	}
 	return out
 }
 
-func latestURL(ctx context.Context, path string) string {
+func latestURL(ctx context.Context, path string) (string, error) {
 	timed, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(timed, http.MethodGet, host+path+"/latest.json", http.NoBody)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("dprint latest %s: %w", path, err)
 	}
 	resp, err := http.DefaultClient.Do(req)
-	if err != nil || resp == nil || resp.Body == nil {
-		return ""
+	if err != nil {
+		return "", fmt.Errorf("dprint latest %s: %w", path, err)
 	}
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // nothing actionable on a failed close
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%w %d for %s", errLatestStatus, resp.StatusCode, path)
+	}
 	var body struct {
 		URL string `json:"url"`
 	}
 	decodeErr := json.NewDecoder(resp.Body).Decode(&body)
 	if decodeErr != nil {
-		return ""
+		return "", fmt.Errorf("dprint latest %s: %w", path, decodeErr)
 	}
 	if !strings.HasPrefix(body.URL, host) {
-		return ""
+		return "", fmt.Errorf("%w: %s", errLatestURL, path)
 	}
-	return body.URL
+	return body.URL, nil
 }
