@@ -61,6 +61,10 @@ func realMain(args []string) int {
 		fmt.Fprintln(os.Stdout, usage)
 		return exitUsage
 	}
+	if len(args) > 1 {
+		fmt.Fprintf(os.Stderr, "lintmax: %s takes no arguments; it always gates the whole module, so %q would be ignored\n", args[0], args[1:])
+		return exitUsage
+	}
 	ctx := context.Background() //nolint:forbidigo // reason: bootstrap top-level ctx seed
 	return dispatch(ctx, args[0])
 }
